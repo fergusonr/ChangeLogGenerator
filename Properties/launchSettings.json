@@ -1,6 +1,22 @@
 {
   "profiles": {
-    "ChangeLogGenerator": {
+    "txt": {
+      "commandName": "Project",
+      "commandLineArgs": "--type txt --repo ..\\..\\.. --output changelog"
+    },
+    "pdf": {
+      "commandName": "Project",
+      "commandLineArgs": "--type pdf --repo ..\\..\\.. --output changelog"
+    },
+    "html": {
+      "commandName": "Project",
+      "commandLineArgs": "--type html --repo ..\\..\\.. --output changelog"
+    },
+    "md": {
+      "commandName": "Project",
+      "commandLineArgs": "--type md --repo ..\\..\\.. --output changelog"
+    },
+    "txt (console.out)": {
       "commandName": "Project",
       "commandLineArgs": "--type txt --repo ..\\..\\.."
     }

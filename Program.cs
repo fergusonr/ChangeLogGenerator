@@ -36,13 +36,19 @@ namespace ChangeLogGenerator
 				if (ext == string.Empty)
 				{
 					outFile += "." + type.ToString().ToLower();
-					Console.Error.WriteLine($"Output file: {outFile}");
+					Console.WriteLine($"Output file: {outFile}");
 				}
 				else if(!ext[1..].Equals(type.ToString(), StringComparison.InvariantCultureIgnoreCase))
 				{
-					Console.Error.WriteLine($"Invalid extension {ext}");
+					Console.WriteLine($"Invalid extension {ext}");
 					return;
 				}
+			}
+
+			if(outFile == null && type != ReportGenerator.OutputType.Txt)
+			{
+				Console.WriteLine($"Missing --output");
+				return;
 			}
 			#endregion
 
@@ -50,14 +56,30 @@ namespace ChangeLogGenerator
 			{
 				var parser = new ReportGenerator(results.GetValue(oRepoPath), results.GetValue(oBranch)) { NoCredit = results.GetValue(oNoCredit) };
 
-				using (TextWriter outStream = outFile == null ? Console.Out : new StreamWriter(outFile))
+				if (outFile == null)
 				{
-					parser.Generate(type, outStream);
+					parser.Generate(type, Console.Out, null);
+				}
+				else
+				{
+#if WINDOWS
+					if (type == ReportGenerator.OutputType.Pdf)
+					{
+						parser.Generate(type, null, outFile);
+					}
+					else
+#endif
+					{
+						using (TextWriter outStream = new StreamWriter(outFile))
+						{
+							parser.Generate(type, outStream, null);
+						}
+					}
 				}
 			}
 			catch (Exception e)
 			{
-				Console.Error.WriteLine($"Error: {e.Message}");
+				Console.WriteLine($"Error: {e.Message}");
 			}
 		}
 	}

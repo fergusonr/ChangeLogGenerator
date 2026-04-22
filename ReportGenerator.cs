@@ -5,7 +5,12 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 
-using Helpers.Pagers;
+#if WINDOWS
+using PdfSharp;
+using PdfSharp.Drawing;
+using PdfSharp.Fonts;
+using PdfSharp.Pdf;
+#endif
 
 using LibGit2Sharp;
 
@@ -14,26 +19,30 @@ namespace ChangeLogGenerator
 {
 	public class ReportGenerator
 	{
-		public enum OutputType { Txt, Rtf, Html, Md };
+		public enum OutputType { Txt, Rtf, Html,
+#if WINDOWS
+			Pdf, 
+#endif
+			Md };
 
 		public bool NoCredit { get; set; }
 
 		internal class ChangeLog
 		{
 			internal string Name; // branch name
-			internal Dictionary<Tag, List<string>> Commits = new();
+			internal Dictionary<Tag, List<string>> Commits = [];
 		}
 
 		internal struct Tag
 		{
-			internal List<string> Names = new();
+			internal List<string> Names = [];
 			internal DateTime Date;
 
 			public Tag(){}
 
-			public override string ToString() => $"{Names.FirstOrDefault()} {Date:D}";
+			public override readonly string ToString() => $"{Names.FirstOrDefault()} {Date:D}";
 
-			public override int GetHashCode() => Names.FirstOrDefault().GetHashCode();
+			public override readonly int GetHashCode() => Names.FirstOrDefault().GetHashCode();
 		}
 
 		private readonly Repository _repo;
@@ -73,7 +82,7 @@ namespace ChangeLogGenerator
 			foreach (var tag in _repo.Tags)
 			{
 				if (!tags.ContainsKey(tag.Reference.TargetIdentifier))
-					tags[tag.Reference.TargetIdentifier] = new();
+					tags[tag.Reference.TargetIdentifier] = [];
 
 				tags[tag.Reference.TargetIdentifier].Add(tag.FriendlyName);
 			}
@@ -94,7 +103,7 @@ namespace ChangeLogGenerator
 				}
 
 				if (!_changeLog.Commits.ContainsKey(currentTag))
-					_changeLog.Commits[currentTag] = new List<string>();
+					_changeLog.Commits[currentTag] = [];
 
 				_changeLog.Commits[currentTag].Add(commit.Message.TrimEnd('\r', '\n'));
 			}
@@ -109,7 +118,7 @@ namespace ChangeLogGenerator
 		/// <summary>
 		/// Generate log report
 		/// </summary>
-		public void Generate(OutputType outputType, TextWriter outStream)
+		public void Generate(OutputType outputType, TextWriter outStream, string outFile)
 		{
 			const string text = "Generated with";
 			string gitUrl = $"https://github.com/fergusonr/{typeof(ReportGenerator).Namespace}";
@@ -141,9 +150,9 @@ label2 {background-color:Orange;color:white;}
 				{
 					var col = tag.Key.Names.First() == _untagged ? 2 : 1;
 
-					foreach(var name in tag.Key.Names)
+					foreach (var name in tag.Key.Names)
 						outStream.WriteLine($"<label{col}>&nbsp;{name}&nbsp;</label{col}>");
-	
+
 					outStream.WriteLine($"<table>\n<tr><td><b>{tag.Key.Date:D}</b></td></tr>");
 
 					foreach (var message in tag.Value)
@@ -179,7 +188,7 @@ label2 {background-color:Orange;color:white;}
 				{
 					var col = tag.Key.Names.First() == _untagged ? bColU : bCol;
 
-					foreach(var name in tag.Key.Names)
+					foreach (var name in tag.Key.Names)
 						outStream.WriteLine($"#### <span style=\"background-color:rgb({col.R},{col.G},{col.B});color:rgb({fCol.R},{fCol.G},{fCol.B})\">{name}</span>");
 
 					outStream.WriteLine($"\n**{tag.Key.Date:D}**");
@@ -214,7 +223,7 @@ label2 {background-color:Orange;color:white;}
 				{
 					var col = tag.Key.Names.First() == _untagged ? 3 : 2;
 
-					foreach(var name in tag.Key.Names)
+					foreach (var name in tag.Key.Names)
 						outStream.WriteLine($@"{{\pard\li0\highlight1\cf1\highlight{col}\b1  {name} }}");
 
 					outStream.WriteLine($@"\line\b1 {tag.Key.Date:D}\b0\par");
@@ -223,7 +232,7 @@ label2 {background-color:Orange;color:white;}
 					foreach (var message in tag.Value)
 					{
 						var messageMod = message.Replace("\\", "\\'5c"); // Escape rtf identifiers...
-						messageMod = messageMod.Replace("{", "\\'7b"); 
+						messageMod = messageMod.Replace("{", "\\'7b");
 						messageMod = messageMod.Replace("}", "\\'7d");
 						messageMod = messageMod.Count(x => x == '\n') > 1 ? messageMod.Replace("\n", "\\line\\tab\n") : messageMod;
 
@@ -242,13 +251,89 @@ label2 {background-color:Orange;color:white;}
 			}
 			#endregion
 
+			#region Pdf
+#if WINDOWS
+			else if (outputType == OutputType.Pdf)
+			{
+				PdfSharpLicense.SetAgplLicense();
+
+				GlobalFontSettings.UseWindowsFontsUnderWindows = true;
+
+				var fontBold = new XFont("Arial", 12, XFontStyleEx.BoldItalic);
+				var font = new XFont("Arial", 12, XFontStyleEx.Regular);
+				const int yInc = 14;
+
+				var document = new PdfDocument();
+				document.Info.Title = "Changelog";
+				document.Info.Author = nameof(ChangeLogGenerator);
+
+				PdfPage page = null;
+				XGraphics gfx = null;
+				int y = 0;
+
+				NewPage();
+				foreach (var tag in _changeLog.Commits.OrderByDescending(x => x.Key.Date))
+				{
+					CheckForPageBreak(y + tag.Value.Count * yInc + 34); // will the current commit run off the page
+
+					var untagged = tag.Key.Names.First() == _untagged;
+					var tagName = string.Join(' ', tag.Key.Names);
+					var width = tagName.Length * 10;
+					
+					gfx.DrawRectangle(untagged ? XBrushes.Yellow : XBrushes.LightGreen, new XRect(0, y, width, 20));
+					gfx.DrawString(tagName, fontBold, XBrushes.Black, new XRect(0, y, width, 20), XStringFormats.Center);
+					y += yInc + 8;
+					CheckForPageBreak();
+
+					gfx.DrawString(tag.Key.Date.ToShortDateString(), fontBold, XBrushes.Black, new XRect(0, y, 150, 20), XStringFormats.CenterLeft);
+					y += yInc * 2;
+					CheckForPageBreak();
+
+					foreach (var item2 in tag.Value)
+					{
+						gfx.DrawString(item2, font, XBrushes.Black, new XRect(0, y, page.Width.Point, 20), XStringFormats.CenterLeft);
+						y += yInc;
+						CheckForPageBreak();
+					}
+					y += yInc;
+				}
+
+				void CheckForPageBreak(int offset = 0)
+				{
+					if ((offset == 0 ? y : offset) > page.Height.Point - yInc)
+						NewPage();
+				}
+
+				void NewPage()
+				{
+					page = document.AddPage();
+					gfx = XGraphics.FromPdfPage(page);
+					y = 0;
+				}
+
+				gfx.DrawString("", font, XBrushes.Black, new XRect(0, y, page.Width.Point, 20), XStringFormats.CenterLeft);
+				y += yInc;
+				gfx.DrawString($"Branch: {_changeLog.Name}", font, XBrushes.Black, new XRect(0, y, page.Width.Point, 20), XStringFormats.CenterLeft);
+				y += yInc;
+
+				if (!NoCredit)
+				{
+					gfx.DrawString($"{text}: {gitUrl}", font, XBrushes.Black, new XRect(0, y, page.Width.Point, 20), XStringFormats.CenterLeft);
+					y += yInc;
+				}
+
+				document.Save(outFile);
+			}
+#endif
+#endregion
+
 			#region Text
 			///
 			/// Text
 			///
 			else
-			{					 
-				if(outStream == Console.Out)
+			{
+				if (outStream == null)
 				{
 					var lineCount =
 						_changeLog.Commits.Count * 3 // tag + date + spacer
@@ -256,15 +341,15 @@ label2 {background-color:Orange;color:white;}
 					  + _changeLog.Commits.Sum(x => x.Value.FindAll(n => n.Contains('\n')).Count)
 					  + (NoCredit ? 2 : 4);
 
-					outStream = new Pager() { LineCount = lineCount };
+					//outStream = new Pager(Console.Out) { LineCount = lineCount };
 				}
 
 				foreach (var tag in _changeLog.Commits.OrderByDescending(x => x.Key.Date))
-				{			
+				{
 					Console.BackgroundColor = tag.Key.Names.First() == _untagged ? ConsoleColor.DarkYellow : ConsoleColor.DarkGreen;
 					Console.ForegroundColor = ConsoleColor.White;
 
-					foreach(var name in tag.Key.Names)
+					foreach (var name in tag.Key.Names)
 						outStream.Write($" {name} ");
 
 					// https://stackoverflow.com/questions/31140768/console-resetcolor-is-not-resetting-the-line-after-completely

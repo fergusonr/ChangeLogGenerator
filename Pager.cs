@@ -9,7 +9,7 @@ namespace Helpers.Pagers
 	/// Unix style "more" Text Pager
 	/// </summary>
 	public class Pager : TextWriter
-	{
+	{	
 		/// <summary>
 		/// Total incoming line count. Set to zero if unknown
 		/// </summary>
